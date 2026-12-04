@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -374,4 +376,45 @@ func arwMetaToImageMeta(raw *arwRawMeta, mimeType string, fallbackTime time.Time
 		TakenAt:  takenAt,
 		EXIF:     exif,
 	}
+}
+
+// ExtractARWPreview 从 ARW 文件中提取内嵌的 JPEG 预览图并保存到 destPath
+func ExtractARWPreview(src io.ReadSeeker, destPath string) error {
+	// 解析 TIFF 头
+	header, err := parseTIFFHeader(src)
+	if err != nil {
+		return fmt.Errorf("解析 TIFF 头失败: %w", err)
+	}
+
+	// 重置到开头
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("seek 失败: %w", err)
+	}
+
+	// 提取元数据以获取 JPEG 缩略图偏移和长度
+	raw, err := extractARWMetaV2(src)
+	if err != nil {
+		return fmt.Errorf("解析 ARW 元数据失败: %w", err)
+	}
+
+	if !raw.HasThumbnail || raw.ThumbnailOff == 0 || raw.ThumbnailLen == 0 {
+		return fmt.Errorf("ARW 文件中未找到内嵌的 JPEG 预览图")
+	}
+
+	// 提取 JPEG 数据
+	jpegData, err := extractJPEGThumbnail(src, header, raw.ThumbnailOff, raw.ThumbnailLen)
+	if err != nil {
+		return fmt.Errorf("提取 JPEG 预览图失败: %w", err)
+	}
+
+	// 写入目标文件
+	return writeFileFromBytes(destPath, jpegData)
+}
+
+// writeFileFromBytes 将字节数据写入文件
+func writeFileFromBytes(destPath string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	return os.WriteFile(destPath, data, 0644)
 }

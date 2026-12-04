@@ -51,6 +51,7 @@ type stubRegistrar struct {
 	posterPath              func(photo *storage.Photo) string
 	restorePhoto            func(id int64, userID int64) error
 	thumbnailPath           func(photo *storage.Photo) string
+	viewablePath           func(photo *storage.Photo) string
 }
 
 func (s stubRegistrar) RegisterUploadedVideo(input service.RegisterUploadedVideoInput) (*storage.Photo, error) {
@@ -151,6 +152,10 @@ func (s stubRegistrar) PosterPath(photo *storage.Photo) string {
 
 func (s stubRegistrar) ThumbnailPath(photo *storage.Photo) string {
 	return s.thumbnailPath(photo)
+}
+
+func (s stubRegistrar) ViewablePath(photo *storage.Photo) string {
+	return s.viewablePath(photo)
 }
 
 func (s stubRegistrar) PermanentlyDeletePhoto(id int64, userID int64) error {

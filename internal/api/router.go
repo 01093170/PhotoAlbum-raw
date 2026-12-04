@@ -55,6 +55,7 @@ type videoRegistrar interface {
 	MediaPath(photo *storage.Photo) string
 	PosterPath(photo *storage.Photo) string
 	ThumbnailPath(photo *storage.Photo) string
+	ViewablePath(photo *storage.Photo) string
 }
 
 type mediaDownloadRequest struct {
@@ -702,7 +703,12 @@ func handleServePhotoFile(cfg *config.Config, registrar videoRegistrar) gin.Hand
 			c.JSON(http.StatusNotFound, gin.H{"error": "照片/视频不存在"})
 			return
 		}
-		c.File(registrar.MediaPath(photo))
+		// ARW 格式需要使用内嵌 JPEG 预览图供浏览器浏览
+		if photo.MimeType == "image/x-sony-arw" {
+			c.File(registrar.ViewablePath(photo))
+		} else {
+			c.File(registrar.MediaPath(photo))
+		}
 	}
 }
 

@@ -107,6 +107,15 @@ func (s *PhotoService) Upload(input UploadInput) (*UploadResult, error) {
 		go s.generateThumbnail(photo, destPath, meta.MimeType)
 	}
 
+	// 6. 对于 ARW 格式，额外提取内嵌 JPEG 预览图供灯箱浏览
+	if meta.MimeType == "image/x-sony-arw" {
+		if s.syncThumbnail {
+			s.generateARWPreview(photo, destPath)
+		} else {
+			go s.generateARWPreview(photo, destPath)
+		}
+	}
+
 	return &UploadResult{Photo: photo}, nil
 }
 
@@ -123,10 +132,29 @@ func (s *PhotoService) generateThumbnail(photo *storage.Photo, srcPath string, m
 	imgpkg.GenerateThumbnail(f, mimeType, thumbPath) //nolint:errcheck
 }
 
+// generateARWPreview 从 ARW 文件中提取内嵌的 JPEG 预览图，供灯箱浏览
+func (s *PhotoService) generateARWPreview(photo *storage.Photo, srcPath string) {
+	previewPath := s.ViewablePath(photo)
+
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	imgpkg.ExtractARWPreview(f, previewPath) //nolint:errcheck
+}
+
 // PhotoPath 返回图片原图的磁盘路径
 func (s *PhotoService) PhotoPath(photo *storage.Photo) string {
 	ext := filepath.Ext(photo.OriginalName)
 	return filepath.Join(s.storagePath, photo.UUID+ext)
+}
+
+// ViewablePath 返回可用于浏览器浏览的图片路径
+// 对于 ARW 格式，返回提取出的 JPEG 预览图路径
+func (s *PhotoService) ViewablePath(photo *storage.Photo) string {
+	return filepath.Join(s.storagePath, ".previews", photo.UUID+".jpg")
 }
 
 // ThumbnailPath 返回图片缩略图的磁盘路径
