@@ -159,7 +159,120 @@ const state = {
   uploadRunning: false,
   // h-1: 用于刷新后恢复相册详情页
   currentAlbumID: null,
+  // h-2: 灯箱图片缩放/平移状态
+  _lbOpen: false,
 };
+
+// ── 灯箱缩放/平移 ──────────────────────────────────────
+const lbZoom = {
+  scale: 1,
+  minScale: 1,
+  maxScale: 4,
+  translateX: 0,
+  translateY: 0,
+  startDistance: 0,
+  startScale: 1,
+  startTranslateX: 0,
+  startTranslateY: 0,
+  lastMoveX: 0,
+  lastMoveY: 0,
+  isPinching: false,
+  lastTapTime: 0,
+  lastTapX: 0,
+  lastTapY: 0,
+};
+
+let _lbZoomBound = false;
+
+function initLightboxZoom() {
+  if (_lbZoomBound) return;
+  _lbZoomBound = true;
+  const img = $('#lb-img');
+  if (!img) return;
+  img.style.touchAction = 'none';
+  img.addEventListener('touchstart', onLbTouchStart, { passive: false });
+  img.addEventListener('touchmove', onLbTouchMove, { passive: false });
+  img.addEventListener('touchend', onLbTouchEnd, { passive: false });
+}
+
+function resetLbZoom() {
+  lbZoom.scale = 1;
+  lbZoom.translateX = 0;
+  lbZoom.translateY = 0;
+  lbZoom.isPinching = false;
+  const img = $('#lb-img');
+  if (img) applyLbTransform(img);
+}
+
+function onLbTouchStart(e) {
+  const touches = e.touches;
+  if (touches.length === 1) {
+    lbZoom.startTranslateX = lbZoom.translateX;
+    lbZoom.startTranslateY = lbZoom.translateY;
+    lbZoom.lastMoveX = touches[0].clientX;
+    lbZoom.lastMoveY = touches[0].clientY;
+  } else if (touches.length === 2) {
+    lbZoom.isPinching = true;
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    lbZoom.startDistance = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+    lbZoom.startScale = lbZoom.scale;
+  }
+}
+
+function onLbTouchMove(e) {
+  const touches = e.touches;
+  const img = $('#lb-img');
+  if (!img) return;
+
+  if (touches.length === 2 && lbZoom.isPinching) {
+    e.preventDefault();
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    const distance = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+    lbZoom.scale = Math.max(lbZoom.minScale, Math.min(lbZoom.maxScale, lbZoom.startScale * (distance / lbZoom.startDistance)));
+    applyLbTransform(img);
+  } else if (touches.length === 1 && lbZoom.scale > 1) {
+    e.preventDefault();
+    const dx = touches[0].clientX - lbZoom.lastMoveX;
+    const dy = touches[0].clientY - lbZoom.lastMoveY;
+    lbZoom.translateX += dx;
+    lbZoom.translateY += dy;
+    lbZoom.lastMoveX = touches[0].clientX;
+    lbZoom.lastMoveY = touches[0].clientY;
+    applyLbTransform(img);
+  }
+}
+
+function onLbTouchEnd(e) {
+  lbZoom.isPinching = false;
+  const now = Date.now();
+  const touch = e.changedTouches[0];
+
+  // 双击检测
+  if (now - lbZoom.lastTapTime < 300 &&
+      Math.abs(touch.clientX - lbZoom.lastTapX) < 40 &&
+      Math.abs(touch.clientY - lbZoom.lastTapY) < 40) {
+    if (lbZoom.scale > 1) {
+      lbZoom.scale = 1;
+      lbZoom.translateX = 0;
+      lbZoom.translateY = 0;
+    } else {
+      lbZoom.scale = 2;
+    }
+    const img = $('#lb-img');
+    if (img) applyLbTransform(img);
+    lbZoom.lastTapTime = 0;
+  } else {
+    lbZoom.lastTapTime = now;
+    lbZoom.lastTapX = touch.clientX;
+    lbZoom.lastTapY = touch.clientY;
+  }
+}
+
+function applyLbTransform(img) {
+  img.style.transform = `scale(${lbZoom.scale}) translate(${lbZoom.translateX / lbZoom.scale}px, ${lbZoom.translateY / lbZoom.scale}px)`;
+}
 
 // ── 分享状态加载 ─────────────────────────────────────
 async function loadShareMap() {
@@ -863,11 +976,24 @@ function bindGlobal() {
     if (e.target.closest('#lb-download')) downloadCurrentPhoto();
     if (e.target.closest('#lb-share')) lbShare();
   });
+
+  // h-2: 系统侧滑返回 / back 键在灯箱打开时优先关闭灯箱
+  window.addEventListener('popstate', () => {
+    if (state._lbOpen) {
+      state._lbOpen = false;
+      closeLightbox();
+    }
+  });
 }
 function openLightbox(photos, index) {
   state.lightboxPhotos = photos;
   state.lightboxIndex  = Math.max(0, index);
   $('#lightbox').classList.add('open');
+  state._lbOpen = true;
+  // h-2: 推入 history state，使系统侧滑返回 / back 键优先关闭灯箱而非返回上一页
+  history.pushState({ lb: true }, '');
+  initLightboxZoom();
+  resetLbZoom();
   lbRender();
 }
 function closeLightbox() {
@@ -878,6 +1004,12 @@ function closeLightbox() {
     video.load();
   }
   $('#lightbox').classList.remove('open');
+  state._lbOpen = false;
+  resetLbZoom();
+  // h-2: 清理 history state，避免关灯箱后还要多按一次 back
+  if (history.state && history.state.lb) {
+    history.replaceState({}, '', location.href);
+  }
 }
 function lbNav(dir) {
   const n = state.lightboxIndex + dir;
@@ -892,6 +1024,7 @@ function lbNav(dir) {
   lbRender();
 }
 function lbRender() {
+  resetLbZoom();
   const p = state.lightboxPhotos[state.lightboxIndex];
   if (!p) return;
   const img = $('#lb-img');
@@ -1434,3 +1567,4 @@ const initialRoute = getHashView();
 state.view = initialRoute.view;
 state.currentAlbumID = initialRoute.albumID;
 renderApp();
+initLightboxZoom();
