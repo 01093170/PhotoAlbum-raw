@@ -1,6 +1,7 @@
 package image
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
@@ -16,7 +17,11 @@ import (
 	"golang.org/x/image/webp"
 )
 
-const ThumbnailLongEdge = 400
+const (
+	ThumbnailLongEdge    = 400
+	ARWThumbnailLongEdge = 1600 // ARW 内嵌 JPEG 缩略图通常很小，放大到 1600px 便于灯箱预览
+	ARWThumbnailTargetSz  = 512 * 1024 // 目标约 0.5MB
+)
 
 // GenerateThumbnail 从 src 读取原图，生成缩略图写入 destPath
 // 长边缩放到 ThumbnailLongEdge，保持比例，使用双线性插值
@@ -66,7 +71,8 @@ func GenerateThumbnail(src io.ReadSeeker, mimeType string, destPath string) erro
 }
 
 // generateARWThumbnail 从 Sony ARW 文件生成缩略图
-// 从 TIFF 容器中提取内嵌的 JPEG 预览图，然后生成缩略图
+// 从 TIFF 容器中提取内嵌的 JPEG 预览图，解码后放大到 ARWThumbnailLongEdge，
+// 再以目标约 0.5MB 的文件大小重新编码为 JPEG 输出
 func generateARWThumbnail(src io.ReadSeeker, destPath string) error {
 	// 解析 TIFF 头
 	header, err := parseTIFFHeader(src)
@@ -95,23 +101,46 @@ func generateARWThumbnail(src io.ReadSeeker, destPath string) error {
 		return fmt.Errorf("提取 JPEG 缩略图失败: %w", err)
 	}
 
+	// 解码内嵌 JPEG
+	orig, err := jpeg.Decode(bytes.NewReader(jpegData))
+	if err != nil {
+		return fmt.Errorf("解码内嵌 JPEG 缩略图失败: %w", err)
+	}
+
+	// 计算缩略图尺寸：长边放到 ARWThumbnailLongEdge（无论原图大小，统一放大）
+	thumbW, thumbH := forceResizeToLongEdge(orig.Bounds().Dx(), orig.Bounds().Dy(), ARWThumbnailLongEdge)
+
+	// 缩放
+	thumb := image.NewRGBA(image.Rect(0, 0, thumbW, thumbH))
+	draw.BiLinear.Scale(thumb, thumb.Bounds(), orig, orig.Bounds(), draw.Over, nil)
+
+	// 以目标文件大小编码并写入
+	return encodeJPEGToPath(thumb, destPath, ARWThumbnailTargetSz)
+}
+
+// encodeJPEGToPath 将图片编码为 JPEG 并写入文件，通过调节质量使文件大小接近 targetSize
+func encodeJPEGToPath(img image.Image, destPath string, targetSize int64) error {
 	// 确保目标目录存在
 	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
 		return fmt.Errorf("创建缩略图目录失败: %w", err)
 	}
 
-	// 将 JPEG 缩略图写入目标文件（作为最终缩略图输出）
-	f, err := os.Create(destPath)
-	if err != nil {
-		return fmt.Errorf("创建缩略图文件失败: %w", err)
+	// 从质量 90 开始，逐步降低直到文件大小 ≤ targetSize
+	quality := 90
+	var data []byte
+	for attempt := 0; attempt < 6; attempt++ {
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+			return fmt.Errorf("编码缩略图失败: %w", err)
+		}
+		data = buf.Bytes()
+		if int64(len(data)) <= targetSize {
+			break
+		}
+		quality -= 10
 	}
-	defer f.Close()
 
-	if _, err := f.Write(jpegData); err != nil {
-		return fmt.Errorf("写入缩略图失败: %w", err)
-	}
-
-	return nil
+	return os.WriteFile(destPath, data, 0644)
 }
 
 func applyOrientation(src image.Image, orientation int) image.Image {
@@ -202,6 +231,12 @@ func calcThumbnailSize(w, h, maxEdge int) (int, int) {
 		return w, h
 	}
 	ratio := float64(maxEdge) / math.Max(float64(w), float64(h))
+	return int(math.Round(float64(w) * ratio)), int(math.Round(float64(h) * ratio))
+}
+
+// forceResizeToLongEdge 强制将图片缩放到指定长边尺寸，保持比例（用于 ARW 内嵌小图放大）
+func forceResizeToLongEdge(w, h, longEdge int) (int, int) {
+	ratio := float64(longEdge) / math.Max(float64(w), float64(h))
 	return int(math.Round(float64(w) * ratio)), int(math.Round(float64(h) * ratio))
 }
 

@@ -333,9 +333,10 @@ func TestGenerateThumbnail_ARW(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解码缩略图失败: %v", err)
 	}
-	// 缩略图应该是原始 JPEG 的尺寸 (800x600)
-	if cfg.Width != 800 || cfg.Height != 600 {
-		t.Errorf("缩略图尺寸期望 800x600，得到 %dx%d", cfg.Width, cfg.Height)
+	// ARW 缩略图应放大到 ARWThumbnailLongEdge (1600px 长边)
+	expectedW, expectedH := 1600, 1200
+	if cfg.Width != expectedW || cfg.Height != expectedH {
+		t.Errorf("缩略图尺寸期望 %dx%d，得到 %dx%d", expectedW, expectedH, cfg.Width, cfg.Height)
 	}
 }
 
