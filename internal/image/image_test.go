@@ -243,3 +243,125 @@ func TestApplyOrientation_None(t *testing.T) {
 		t.Fatalf("无方向变换时尺寸不应变化，得到 %dx%d", result.Bounds().Dx(), result.Bounds().Dy())
 	}
 }
+
+// --- ARW (Sony RAW) 测试 ---
+
+func TestDetectMimeType_ARW(t *testing.T) {
+	cases := []struct {
+		filename string
+		expected string
+	}{
+		{"photo.arw", "image/x-sony-arw"},
+		{"photo.ARW", "image/x-sony-arw"},
+		{"DSC0001.ARW", "image/x-sony-arw"},
+	}
+	for _, c := range cases {
+		got := DetectMimeType(c.filename)
+		if got != c.expected {
+			t.Errorf("DetectMimeType(%q) = %q, 期望 %q", c.filename, got, c.expected)
+		}
+	}
+}
+
+func TestExtractMeta_ARW(t *testing.T) {
+	jpegData := createTestJPEGBytes(200, 150)
+	arwData := createTestARW(6000, 4000, jpegData)
+	r := bytes.NewReader(arwData)
+
+	meta, err := ExtractMeta(r, "test.arw", time.Now())
+	if err != nil {
+		t.Fatalf("提取 ARW 元数据失败: %v", err)
+	}
+
+	if meta.Width != 6000 || meta.Height != 4000 {
+		t.Errorf("ARW 尺寸不匹配: 期望 6000x4000，得到 %dx%d", meta.Width, meta.Height)
+	}
+
+	if meta.MimeType != "image/x-sony-arw" {
+		t.Errorf("MimeType 不匹配: %s", meta.MimeType)
+	}
+
+	if meta.EXIF == nil {
+		t.Error("ARW EXIF 数据不应为 nil")
+	} else {
+		if meta.EXIF.Make != "Sony" {
+			t.Errorf("相机品牌不匹配: 期望 Sony，得到 %s", meta.EXIF.Make)
+		}
+		if meta.EXIF.Model != "ILCE-7" {
+			t.Errorf("相机型号不匹配: 期望 ILCE-7，得到 %s", meta.EXIF.Model)
+		}
+	}
+}
+
+func TestExtractMeta_ARW_FallbackTime(t *testing.T) {
+	jpegData := createTestJPEGBytes(200, 150)
+	arwData := createTestARW(6000, 4000, jpegData)
+	r := bytes.NewReader(arwData)
+
+	fallback := time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC)
+	meta, err := ExtractMeta(r, "test.arw", fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// ARW 文件内嵌了 DateTime，应该使用它而不是 fallback
+	if meta.TakenAt.IsZero() {
+		t.Error("TakenAt 不应该为零值")
+	}
+	// 内嵌的 DateTime 是 "2024:06:15 10:30:00"
+	expectedTime := time.Date(2024, 6, 15, 10, 30, 0, 0, time.UTC)
+	if !meta.TakenAt.Equal(expectedTime) {
+		t.Errorf("期望拍摄时间 %v，得到 %v", expectedTime, meta.TakenAt)
+	}
+}
+
+func TestGenerateThumbnail_ARW(t *testing.T) {
+	jpegData := createTestJPEGBytes(800, 600)
+	arwData := createTestARW(6000, 4000, jpegData)
+	r := bytes.NewReader(arwData)
+	destPath := t.TempDir() + "/thumb.jpg"
+
+	if err := GenerateThumbnail(r, "image/x-sony-arw", destPath); err != nil {
+		t.Fatalf("生成 ARW 缩略图失败: %v", err)
+	}
+
+	// 验证缩略图文件存在且是有效的 JPEG
+	thumbFile := mustOpenFile(t, destPath)
+	defer thumbFile.Close()
+
+	cfg, _, err := image.DecodeConfig(thumbFile)
+	if err != nil {
+		t.Fatalf("解码缩略图失败: %v", err)
+	}
+	// 缩略图应该是原始 JPEG 的尺寸 (800x600)
+	if cfg.Width != 800 || cfg.Height != 600 {
+		t.Errorf("缩略图尺寸期望 800x600，得到 %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
+func TestGenerateThumbnail_ARW_NoThumbnail(t *testing.T) {
+	// 创建一个没有 JPEG 缩略图的 ARW 文件
+	// 使用空的 JPEG 数据创建 ARW
+	arwData := createTestARW(6000, 4000, nil)
+	r := bytes.NewReader(arwData)
+	destPath := t.TempDir() + "/thumb.jpg"
+
+	err := GenerateThumbnail(r, "image/x-sony-arw", destPath)
+	if err == nil {
+		t.Error("没有 JPEG 缩略图的 ARW 应该返回错误")
+	}
+}
+
+func TestExtractMeta_ARW_InvalidTIFF(t *testing.T) {
+	r := bytes.NewReader([]byte("not a tiff file"))
+	_, err := ExtractMeta(r, "test.arw", time.Now())
+	if err == nil {
+		t.Error("无效的 TIFF 文件应该返回错误")
+	}
+}
+
+func TestSupportedMimeTypes_ARW(t *testing.T) {
+	if !SupportedMimeTypes["image/x-sony-arw"] {
+		t.Error("image/x-sony-arw 应该在 SupportedMimeTypes 中")
+	}
+}

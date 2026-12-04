@@ -17,10 +17,11 @@ import (
 
 // SupportedMimeTypes 支持的图片 MIME 类型
 var SupportedMimeTypes = map[string]bool{
-	"image/jpeg": true,
-	"image/png":  true,
-	"image/gif":  true,
-	"image/webp": true,
+	"image/jpeg":       true,
+	"image/png":        true,
+	"image/gif":        true,
+	"image/webp":       true,
+	"image/x-sony-arw": true, // Sony RAW 格式 (ARW)
 }
 
 // Meta 图片元数据
@@ -55,6 +56,11 @@ func ExtractMeta(rs io.ReadSeeker, filename string, fileCreateTime time.Time) (*
 	mimeType := DetectMimeType(filename)
 	if !SupportedMimeTypes[mimeType] {
 		return nil, fmt.Errorf("不支持的图片格式: %s", mimeType)
+	}
+
+	// Sony ARW (TIFF-based RAW) 格式
+	if mimeType == "image/x-sony-arw" {
+		return extractARWMeta(rs, filename, fileCreateTime)
 	}
 
 	// 尝试读取 EXIF
@@ -94,6 +100,73 @@ func ExtractMeta(rs io.ReadSeeker, filename string, fileCreateTime time.Time) (*
 		TakenAt:  takenAt,
 		EXIF:     exifData,
 	}, nil
+}
+
+// extractARWMeta 从 Sony ARW (TIFF-based) 文件中提取元数据
+func extractARWMeta(rs io.ReadSeeker, filename string, fileCreateTime time.Time) (*Meta, error) {
+	// 使用 TIFF 解析器提取原始元数据
+	raw, err := extractARWMetaV2(rs)
+	if err != nil {
+		return nil, fmt.Errorf("解析 ARW 文件失败: %w", err)
+	}
+
+	// 尝试提取 EXIF 数据
+	var exifData *EXIFData
+	if x, err := extractEXIFFromARW(rs); err == nil && x != nil {
+		exifData = &EXIFData{}
+		if t, err := x.DateTime(); err == nil {
+			exifData.TakenAt = t
+		}
+		if tag, err := x.Get(exif.Make); err == nil {
+			exifData.Make, _ = tag.StringVal()
+		}
+		if tag, err := x.Get(exif.Model); err == nil {
+			exifData.Model, _ = tag.StringVal()
+		}
+		if tag, err := x.Get(exif.Orientation); err == nil {
+			if v, err := tag.Int(0); err == nil {
+				exifData.Orientation = v
+			}
+		}
+		if tag, err := x.Get(exif.FNumber); err == nil {
+			exifData.FNumber = tag.String()
+		}
+		if tag, err := x.Get(exif.ExposureTime); err == nil {
+			exifData.ExposureTime = tag.String()
+		}
+		if tag, err := x.Get(exif.ISOSpeedRatings); err == nil {
+			if v, err := tag.Int(0); err == nil {
+				exifData.ISOSpeed = v
+			}
+		}
+		if tag, err := x.Get(exif.FocalLength); err == nil {
+			exifData.FocalLength = tag.String()
+		}
+		if lat, lon, err := x.LatLong(); err == nil {
+			exifData.Latitude = lat
+			exifData.Longitude = lon
+			exifData.HasGPS = true
+		}
+	}
+
+	return arwMetaToImageMeta(raw, "image/x-sony-arw", fileCreateTime, exifData), nil
+}
+
+// extractEXIFFromARW 从 ARW 文件中提取 EXIF 数据
+// 尝试使用 goexif 库，如果失败则返回 nil
+func extractEXIFFromARW(r io.ReadSeeker) (*exif.Exif, error) {
+	// 重置到开头
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("seek 失败: %w", err)
+	}
+
+	// goexif 的 Decode 支持 TIFF 格式
+	x, err := exif.Decode(r)
+	if err != nil {
+		return nil, fmt.Errorf("EXIF 解码失败: %w", err)
+	}
+
+	return x, nil
 }
 
 // parseEXIF 从 JPEG 中解析 EXIF 数据
@@ -183,6 +256,8 @@ func DetectMimeType(filename string) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
+	case ".arw":
+		return "image/x-sony-arw"
 	default:
 		t := mime.TypeByExtension(ext)
 		if t == "" {

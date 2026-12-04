@@ -31,6 +31,11 @@ func GenerateThumbnail(src io.ReadSeeker, mimeType string, destPath string) erro
 		}
 	}
 
+	// Sony ARW 格式：从 TIFF 容器中提取内嵌的 JPEG 缩略图
+	if mimeType == "image/x-sony-arw" {
+		return generateARWThumbnail(src, destPath)
+	}
+
 	// 解码原图
 	orig, err := decodeImage(src, mimeType)
 	if err != nil {
@@ -58,6 +63,55 @@ func GenerateThumbnail(src io.ReadSeeker, mimeType string, destPath string) erro
 	defer f.Close()
 
 	return encodeImage(f, thumb, mimeType)
+}
+
+// generateARWThumbnail 从 Sony ARW 文件生成缩略图
+// 从 TIFF 容器中提取内嵌的 JPEG 预览图，然后生成缩略图
+func generateARWThumbnail(src io.ReadSeeker, destPath string) error {
+	// 解析 TIFF 头
+	header, err := parseTIFFHeader(src)
+	if err != nil {
+		return fmt.Errorf("解析 TIFF 头失败: %w", err)
+	}
+
+	// 重置到开头，让 extractARWMetaV2 从头解析
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("seek 失败: %w", err)
+	}
+
+	// 遍历 IFD 查找 JPEG 缩略图
+	raw, err := extractARWMetaV2(src)
+	if err != nil {
+		return fmt.Errorf("解析 ARW 元数据失败: %w", err)
+	}
+
+	if !raw.HasThumbnail || raw.ThumbnailOff == 0 || raw.ThumbnailLen == 0 {
+		return fmt.Errorf("ARW 文件中未找到内嵌的 JPEG 缩略图")
+	}
+
+	// 提取 JPEG 缩略图数据
+	jpegData, err := extractJPEGThumbnail(src, header, raw.ThumbnailOff, raw.ThumbnailLen)
+	if err != nil {
+		return fmt.Errorf("提取 JPEG 缩略图失败: %w", err)
+	}
+
+	// 确保目标目录存在
+	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
+		return fmt.Errorf("创建缩略图目录失败: %w", err)
+	}
+
+	// 将 JPEG 缩略图写入目标文件（作为最终缩略图输出）
+	f, err := os.Create(destPath)
+	if err != nil {
+		return fmt.Errorf("创建缩略图文件失败: %w", err)
+	}
+	defer f.Close()
+
+	if _, err := f.Write(jpegData); err != nil {
+		return fmt.Errorf("写入缩略图失败: %w", err)
+	}
+
+	return nil
 }
 
 func applyOrientation(src image.Image, orientation int) image.Image {
