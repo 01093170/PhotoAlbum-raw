@@ -118,15 +118,15 @@ func (m *mockRepo) HardDeletePhoto(id int64, userID int64) error {
 	return nil
 }
 
-func (m *mockRepo) HardDeleteTrashedPhotos(userID int64) ([]string, error) {
-	var uuids []string
+func (m *mockRepo) HardDeleteTrashedPhotos(userID int64) ([]*storage.Photo, error) {
+	var photos []*storage.Photo
 	for id, p := range m.photos {
 		if p.UploadedBy == userID && p.DeletedAt != nil {
-			uuids = append(uuids, p.UUID)
+			photos = append(photos, p)
 			delete(m.photos, id)
 		}
 	}
-	return uuids, nil
+	return photos, nil
 }
 
 func (m *mockRepo) CreateAlbum(album *storage.Album) error {

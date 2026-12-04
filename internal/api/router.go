@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"photoalbum/internal/config"
@@ -24,7 +23,6 @@ import (
 	"photoalbum/internal/storage"
 )
 
-const authCookieName = "photoalbum_token"
 const tempMediaDirName = ".media-upload-tmp"
 
 type videoRegistrar interface {
@@ -88,20 +86,15 @@ type shareDetailResponse struct {
 	TargetMimeType     string `json:"target_mime_type,omitempty"`
 }
 
-type authLoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
 type contextKey string
 
 const userContextKey contextKey = "user"
 
-// Claims JWT claims。
-type Claims struct {
-	Username string `json:"username"`
-	jwt.RegisteredClaims
-}
+// LocalUsername 单用户模式下的固定身份。
+const LocalUsername = "local"
+
+// LocalUserID 单用户模式下所有数据归属的固定用户 ID。
+const LocalUserID int64 = 1
 
 // NewRouter 创建 Gin HTTP 入口。
 func NewRouter(cfg *config.Config, registrar videoRegistrar) http.Handler {
@@ -116,44 +109,45 @@ func NewRouterWithStatic(cfg *config.Config, staticFS fs.FS, registrar videoRegi
 
 	r.GET("/static/*filepath", gin.WrapH(buildStaticHandler(staticFS)))
 
-	r.GET("/", pageAuthMiddleware(cfg), handleAppPage())
-	r.GET("/albums", pageAuthMiddleware(cfg), handleAppPage())
-	r.GET("/albums/:id", pageAuthMiddleware(cfg), handleAppPage())
-	r.GET("/trash", pageAuthMiddleware(cfg), handleAppPage())
-	r.GET("/login", handleLoginPage())
-	r.POST("/api/auth/login", handleLogin(cfg))
-	r.POST("/api/auth/logout", handleLogout())
+	r.GET("/", handleAppPage())
+	r.GET("/albums", handleAppPage())
+	r.GET("/albums/:id", handleAppPage())
+	r.GET("/trash", handleAppPage())
+	// 已取消登录，旧的登录地址直接跳回首页
+	r.GET("/login", func(c *gin.Context) { c.Redirect(http.StatusSeeOther, "/") })
+	r.POST("/api/auth/login", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"message": "无需登录"}) })
+	r.POST("/api/auth/logout", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"message": "无需登录"}) })
 
 	media := r.Group("/api/media")
 	{
-		media.GET("/albums", authMiddleware(cfg), handleListAlbumsMedia(cfg, registrar))
-		media.POST("/albums", authMiddleware(cfg), handleCreateAlbumMedia(cfg, registrar))
-		media.GET("/albums/:id/detail", authMiddleware(cfg), handleGetAlbumDetail(cfg, registrar))
-		media.GET("/albums/:id/download", authMiddleware(cfg), handleDownloadAlbumMedia(cfg, registrar))
-		media.GET("/albums/:id", authMiddleware(cfg), handleListAlbumMedia(cfg, registrar))
-		media.POST("/albums/:id", authMiddleware(cfg), handleAddMediaToAlbum(cfg, registrar))
-		media.PUT("/albums/:id", authMiddleware(cfg), handleUpdateAlbumMedia(cfg, registrar))
-		media.DELETE("/albums/:id", authMiddleware(cfg), handleDeleteAlbumMedia(cfg, registrar))
-		media.DELETE("/albums/:id/:mediaId", authMiddleware(cfg), handleRemoveMediaFromAlbum(cfg, registrar))
-		media.GET("/shares", authMiddleware(cfg), handleListSharesMedia(cfg, registrar))
-		media.POST("/shares", authMiddleware(cfg), handleCreateShareMedia(cfg, registrar))
-		media.DELETE("/shares/:id", authMiddleware(cfg), handleDeleteShareMedia(cfg, registrar))
-		media.GET("", authMiddleware(cfg), handleListMedia(cfg, registrar))
-		media.GET("/trash", authMiddleware(cfg), handleListTrashMedia(cfg, registrar))
-		media.GET(":id", authMiddleware(cfg), handleGetMedia(cfg, registrar))
-		media.GET(":id/download", authMiddleware(cfg), handleDownloadMedia(cfg, registrar))
-		media.POST("/download", authMiddleware(cfg), handleDownloadMediaBatch(cfg, registrar))
-		media.POST(":id/restore", authMiddleware(cfg), handleRestoreMedia(cfg, registrar))
-		media.DELETE(":id", authMiddleware(cfg), handleDeleteMedia(cfg, registrar))
-		media.DELETE("/trash", authMiddleware(cfg), handleEmptyTrashMedia(cfg, registrar))
-		media.DELETE("/trash/:id", authMiddleware(cfg), handleHardDeleteMedia(cfg, registrar))
-		media.POST("/upload", authMiddleware(cfg), handleUploadPlaceholder(cfg, registrar))
+		media.GET("/albums", singleUser(), handleListAlbumsMedia(cfg, registrar))
+		media.POST("/albums", singleUser(), handleCreateAlbumMedia(cfg, registrar))
+		media.GET("/albums/:id/detail", singleUser(), handleGetAlbumDetail(cfg, registrar))
+		media.GET("/albums/:id/download", singleUser(), handleDownloadAlbumMedia(cfg, registrar))
+		media.GET("/albums/:id", singleUser(), handleListAlbumMedia(cfg, registrar))
+		media.POST("/albums/:id", singleUser(), handleAddMediaToAlbum(cfg, registrar))
+		media.PUT("/albums/:id", singleUser(), handleUpdateAlbumMedia(cfg, registrar))
+		media.DELETE("/albums/:id", singleUser(), handleDeleteAlbumMedia(cfg, registrar))
+		media.DELETE("/albums/:id/:mediaId", singleUser(), handleRemoveMediaFromAlbum(cfg, registrar))
+		media.GET("/shares", singleUser(), handleListSharesMedia(cfg, registrar))
+		media.POST("/shares", singleUser(), handleCreateShareMedia(cfg, registrar))
+		media.DELETE("/shares/:id", singleUser(), handleDeleteShareMedia(cfg, registrar))
+		media.GET("", singleUser(), handleListMedia(cfg, registrar))
+		media.GET("/trash", singleUser(), handleListTrashMedia(cfg, registrar))
+		media.GET(":id", singleUser(), handleGetMedia(cfg, registrar))
+		media.GET(":id/download", singleUser(), handleDownloadMedia(cfg, registrar))
+		media.POST("/download", singleUser(), handleDownloadMediaBatch(cfg, registrar))
+		media.POST(":id/restore", singleUser(), handleRestoreMedia(cfg, registrar))
+		media.DELETE(":id", singleUser(), handleDeleteMedia(cfg, registrar))
+		media.DELETE("/trash", singleUser(), handleEmptyTrashMedia(cfg, registrar))
+		media.DELETE("/trash/:id", singleUser(), handleHardDeleteMedia(cfg, registrar))
+		media.POST("/upload", singleUser(), handleUploadPlaceholder(cfg, registrar))
 	}
 
-	r.GET("/media/files/:uuid", authMiddleware(cfg), handleServeMediaFile(cfg, registrar))
-	r.GET("/media/photos/:uuid", authMiddleware(cfg), handleServePhotoFile(cfg, registrar))
-	r.GET("/media/thumbnails/:uuid", authMiddleware(cfg), handleServeThumbnailFile(cfg, registrar))
-	r.GET("/media/posters/:uuid", authMiddleware(cfg), handleServePoster(cfg, registrar))
+	r.GET("/media/files/:uuid", singleUser(), handleServeMediaFile(cfg, registrar))
+	r.GET("/media/photos/:uuid", singleUser(), handleServePhotoFile(cfg, registrar))
+	r.GET("/media/thumbnails/:uuid", singleUser(), handleServeThumbnailFile(cfg, registrar))
+	r.GET("/media/posters/:uuid", singleUser(), handleServePoster(cfg, registrar))
 	r.GET("/media/s/:token/:uuid", handleServeSharedMediaFile(cfg, registrar))
 	r.GET("/api/s/:token", handleGetShareByToken(cfg, registrar))
 	r.GET("/api/s/:token/photos", handleGetSharedAlbumMedia(cfg, registrar))
@@ -178,41 +172,6 @@ func buildStaticHandler(staticFS fs.FS) http.Handler {
 		}
 	}
 	return http.StripPrefix("/static/", http.FileServer(http.Dir("web/static")))
-}
-
-func handleLogin(cfg *config.Config) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var req authLoginRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的请求体"})
-			return
-		}
-		verifyCfg := &config.Config{Users: cfg.Users}
-		if _, err := config.VerifyPassword(verifyCfg, req.Username, req.Password); err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "用户名或密码错误"})
-			return
-		}
-		token, err := generateAuthToken(cfg.JWTSecret, req.Username)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成令牌失败"})
-			return
-		}
-		http.SetCookie(c.Writer, &http.Cookie{Name: authCookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(7 * 24 * time.Hour)})
-		c.JSON(http.StatusOK, gin.H{"message": "登录成功"})
-	}
-}
-
-func handleLogout() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		http.SetCookie(c.Writer, &http.Cookie{Name: authCookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
-		c.JSON(http.StatusOK, gin.H{"message": "已退出登录"})
-	}
-}
-
-func generateAuthToken(secret, username string) (string, error) {
-	claims := Claims{Username: username, RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)), IssuedAt: jwt.NewNumericDate(time.Now())}}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(secret))
 }
 
 func handleGetMedia(cfg *config.Config, registrar videoRegistrar) gin.HandlerFunc {
@@ -1077,6 +1036,7 @@ func handleUploadPlaceholder(cfg *config.Config, registrar videoRegistrar) gin.H
 			result, err := registrar.Upload(service.UploadInput{
 				Reader:       bytes.NewReader(payload),
 				OriginalName: file.Filename,
+				RelPath:      c.PostForm("rel_path"),
 				Size:         file.Size,
 				UploadedBy:   userID,
 				FileModTime:  time.Now(),
@@ -1098,7 +1058,19 @@ func handleUploadPlaceholder(cfg *config.Config, registrar videoRegistrar) gin.H
 		meta := &media.VideoMeta{FormatName: "mp4"}
 
 		uuid := strings.TrimSuffix(filepath.Base(tempPath), filepath.Ext(tempPath))
-		finalPath := filepath.Join(cfg.StoragePath, uuid+filepath.Ext(file.Filename))
+
+		// 有原始相对路径时按文件夹结构落到 library 下，否则沿用旧的扁平存储
+		relPath := service.NormalizeUploadRelPath(c.PostForm("rel_path"), file.Filename)
+		var finalPath string
+		if relPath != "" {
+			finalPath = service.EnsureUniquePath(service.ResolveLibraryPath(cfg.StoragePath, relPath))
+			if actual, relErr := filepath.Rel(service.LibraryRoot(cfg.StoragePath), finalPath); relErr == nil {
+				relPath = filepath.ToSlash(actual)
+			}
+		} else {
+			finalPath = filepath.Join(cfg.StoragePath, uuid+filepath.Ext(file.Filename))
+		}
+
 		if err := os.Rename(tempPath, finalPath); err != nil {
 			_ = os.Remove(tempPath)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "移动媒体文件失败"})
@@ -1108,6 +1080,7 @@ func handleUploadPlaceholder(cfg *config.Config, registrar videoRegistrar) gin.H
 		photo, err := registrar.RegisterUploadedVideo(service.RegisterUploadedVideoInput{
 			UUID:         uuid,
 			OriginalName: file.Filename,
+			RelPath:      relPath,
 			MimeType:     "video/mp4",
 			Size:         file.Size,
 			UploadedBy:   userID,
@@ -1155,47 +1128,10 @@ func saveUploadedMedia(storagePath, originalName string, src io.Reader) (string,
 	return tempPath, nil
 }
 
-func authMiddleware(cfg *config.Config) gin.HandlerFunc {
+// singleUser 单用户模式：不做任何鉴权，直接注入固定身份。
+func singleUser() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		cookie, err := c.Cookie(authCookieName)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录或登录已过期"})
-			c.Abort()
-			return
-		}
-
-		username, err := parseToken(cfg.JWTSecret, cookie)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录或登录已过期"})
-			c.Abort()
-			return
-		}
-		if !usernameExists(cfg.Users, username) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "用户不存在"})
-			c.Abort()
-			return
-		}
-
-		c.Set(string(userContextKey), username)
-		c.Next()
-	}
-}
-
-func pageAuthMiddleware(cfg *config.Config) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		cookie, err := c.Cookie(authCookieName)
-		if err != nil {
-			c.Redirect(http.StatusSeeOther, "/login")
-			c.Abort()
-			return
-		}
-		username, err := parseToken(cfg.JWTSecret, cookie)
-		if err != nil || !usernameExists(cfg.Users, username) {
-			c.Redirect(http.StatusSeeOther, "/login")
-			c.Abort()
-			return
-		}
-		c.Set(string(userContextKey), username)
+		c.Set(string(userContextKey), LocalUsername)
 		c.Next()
 	}
 }
@@ -1203,43 +1139,13 @@ func pageAuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 func currentUsername(c *gin.Context) string {
 	username, _ := c.Get(string(userContextKey))
 	v, _ := username.(string)
+	if v == "" {
+		return LocalUsername
+	}
 	return v
 }
 
-func currentUserID(cfg *config.Config, username string) (int64, error) {
-	for i, u := range cfg.Users {
-		if u.Username == username {
-			return int64(i + 1), nil
-		}
-	}
-	return 0, errors.New("用户不存在")
-}
-
-func parseToken(secret, tokenString string) (string, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("unexpected signing method")
-		}
-		return []byte(secret), nil
-	})
-	if err != nil {
-		return "", err
-	}
-	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
-		return "", errors.New("invalid token")
-	}
-	if claims.ExpiresAt != nil && claims.ExpiresAt.Time.Before(time.Now()) {
-		return "", errors.New("token expired")
-	}
-	return claims.Username, nil
-}
-
-func usernameExists(users []config.User, username string) bool {
-	for _, u := range users {
-		if u.Username == username {
-			return true
-		}
-	}
-	return false
+// currentUserID 单用户模式下固定返回 LocalUserID，保留参数以兼容既有调用。
+func currentUserID(_ *config.Config, _ string) (int64, error) {
+	return LocalUserID, nil
 }

@@ -10,6 +10,13 @@ const el = (tag, cls, html = '') => {
   if (html) e.innerHTML = html;
   return e;
 };
+// escapeHtml 用于把文件名等外部文本安全地插入 innerHTML / 属性
+const escapeHtml = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 const api = {
   async get(url) {
     const r = await fetch(url);
@@ -336,7 +343,6 @@ function renderApp() {
     <div class="nav-bottom">
       <a class="nav-item" href="https://github.com/DoYoungDo/PhotoAlbum" target="_blank" rel="noopener noreferrer">${icons.github} 源码仓库</a>
       <a class="nav-item" href="#" id="theme-btn"><span class="theme-icon">${isDark ? icons.sun : icons.moon}</span> 切换主题</a>
-      <a class="nav-item" href="#" id="logout-btn">${icons.logout} 退出登录</a>
     </div>
   </nav>
   <div class="main">
@@ -367,7 +373,6 @@ function bindNav() {
     a.addEventListener('click', e => { e.preventDefault(); closeDrawer(); switchView(a.dataset.view); });
   });
   $('#theme-btn').addEventListener('click', e => { e.preventDefault(); toggleTheme(); });
-  $('#logout-btn').addEventListener('click', e => { e.preventDefault(); logout(); });
 
   // 汉堡按钮 / 抽屉 (b-6)
   const hamburger = $('#hamburger-btn');
@@ -1141,9 +1146,14 @@ function renderUploadModal() {
     <div class="modal-title">${icons.upload} 上传媒体</div>
     <div class="upload-zone" id="drop-zone">
       ${icons.upload}
-      <div style="margin-top:8px">拖拽图片或视频到这里，或点击选择文件</div>
-      <div style="font-size:.8rem;margin-top:4px">支持 JPG、PNG、GIF、WebP、MP4</div>
+      <div style="margin-top:8px">拖拽图片、视频或【整个文件夹】到这里</div>
+      <div style="font-size:.8rem;margin-top:4px">支持 JPG、PNG、GIF、WebP、ARW、MP4</div>
       <input type="file" id="file-input" accept="image/*,video/mp4" multiple aria-hidden="true">
+      <input type="file" id="folder-input" webkitdirectory directory multiple aria-hidden="true">
+    </div>
+    <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
+      <button class="btn btn-sm" id="pick-folder-btn" type="button">选择文件夹（保留目录结构）</button>
+      <span style="font-size:.78rem;color:var(--text2)">上传后按原文件夹排布，方便 Billfish 直接看图</span>
     </div>
     <div class="upload-queue" id="upload-queue"></div>
     <div class="modal-footer">
@@ -1168,10 +1178,18 @@ function closeUploadModal() { $('#upload-modal').classList.remove('open'); }
 function bindUploadZone() {
   const zone = $('#drop-zone');
   const input = $('#file-input');
+  const folderInput = $('#folder-input');
   $('#upload-close-btn').addEventListener('click', () => { closeUploadModal(); switchView('timeline'); });
   $('#retry-failed-btn').addEventListener('click', retryFailedUploads);
+  const pickFolderBtn = $('#pick-folder-btn');
+  if (pickFolderBtn) {
+    pickFolderBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (folderInput) folderInput.click();
+    });
+  }
   zone.addEventListener('click', e => {
-    if (e.target === input) return;
+    if (e.target === input || e.target === folderInput) return;
     // 某些桌面浏览器虽然实现了 showPicker，但对当前隐藏 input 调用会失败。
     // 这里优先尝试 showPicker，失败时立即回退到 input.click()。
     try {
@@ -1186,20 +1204,91 @@ function bindUploadZone() {
   });
   zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
-  zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    handleDrop(e.dataTransfer);
+  });
   input.addEventListener('change', () => { if (input.files.length) handleFiles(input.files); });
+  if (folderInput) {
+    folderInput.addEventListener('change', () => {
+      if (folderInput.files.length) handleFiles(folderInput.files);
+      folderInput.value = '';
+    });
+  }
 }
+
+// handleDrop 处理拖拽：如果拖进来的是文件夹，递归展开并记录相对路径
+async function handleDrop(dt) {
+  if (!dt) return;
+  const items = dt.items ? [...dt.items] : [];
+  const entries = [];
+  for (const it of items) {
+    if (typeof it.webkitGetAsEntry === 'function') {
+      const en = it.webkitGetAsEntry();
+      if (en) entries.push(en);
+    }
+  }
+  if (entries.some(en => en.isDirectory)) {
+    const files = [];
+    for (const en of entries) {
+      await walkEntry(en, '', files);
+    }
+    if (files.length) handleFiles(files);
+    return;
+  }
+  if (dt.files && dt.files.length) handleFiles(dt.files);
+}
+
+// walkEntry 递归遍历拖入的目录树，把相对路径挂到 File 对象上
+async function walkEntry(entry, prefix, out) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    file._relPath = prefix ? prefix + '/' + entry.name : entry.name;
+    out.push(file);
+    return;
+  }
+  if (entry.isDirectory) {
+    const dirPrefix = prefix ? prefix + '/' + entry.name : entry.name;
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) break;
+      for (const child of batch) {
+        await walkEntry(child, dirPrefix, out);
+      }
+    }
+  }
+}
+
+// isSupportedMediaFile 判断文件是否支持上传。
+// 浏览器不认识 ARW 等 RAW 格式，MIME 常为空，需要按扩展名兜底判断。
+function isSupportedMediaFile(f) {
+  const type = (f.type || '').toLowerCase();
+  if (type.startsWith('image/') || type === 'video/mp4') return true;
+  return /\.(jpe?g|png|gif|webp|arw|mp4)$/i.test(f.name || '');
+}
+function isVideoFile(f) {
+  if ((f.type || '').toLowerCase() === 'video/mp4') return true;
+  return /\.mp4$/i.test(f.name || '');
+}
+
 async function handleFiles(fileList) {
-  const files = [...fileList].filter(f => f.type.startsWith('image/') || f.type === 'video/mp4');
+  const files = [...fileList].filter(isSupportedMediaFile);
   if (!files.length) return;
   const queue = $('#upload-queue');
   for (const file of files) {
     const id = uid();
-    const job = { id, file, status: 'queued' };
+    // 文件夹上传时浏览器会带上相对路径，优先用拖拽时记录的路径
+    const relPath = file._relPath || file.webkitRelativePath || '';
+    const job = { id, file, status: 'queued', relPath };
     state.uploadJobs.push(job);
     const row = el('div', 'upload-item');
     row.id = `upload-row-${id}`;
-    row.innerHTML = `<span class="up-name">${file.name}</span><div style="flex:1"><div class="progress-bar"><div class="progress-fill" style="width:0%" id="prog-${id}"></div></div></div><span class="up-status" id="stat-${id}">等待中</span><button class="btn btn-sm" id="retry-${id}" style="display:none">重传</button>`;
+    const label = relPath && relPath.includes('/')
+      ? `<span class="up-name" title="${escapeHtml(relPath)}">${escapeHtml(relPath)}</span>`
+      : `<span class="up-name">${escapeHtml(file.name)}</span>`;
+    row.innerHTML = `${label}<div style="flex:1"><div class="progress-bar"><div class="progress-fill" style="width:0%" id="prog-${id}"></div></div></div><span class="up-status" id="stat-${id}">等待中</span><button class="btn btn-sm" id="retry-${id}" style="display:none">重传</button>`;
     queue.appendChild(row);
     const retryBtn = row.querySelector(`#retry-${id}`);
     retryBtn.addEventListener('click', () => retrySingleUpload(id));
@@ -1231,11 +1320,16 @@ async function uploadFile(file, id, job) {
   if (retryBtn) retryBtn.style.display = 'none';
   if (stat) { stat.textContent = '上传中'; stat.className = 'up-status'; }
   const fd = new FormData();
-  const isVideo = file.type === 'video/mp4';
+  const isVideo = isVideoFile(file);
   fd.append(isVideo ? 'media' : 'photo', file);
   // 传递浏览器 File 对象的本地最后修改时间，供后端在无 EXIF 时作为回退时间。
   if (file.lastModified) {
     fd.append('client_last_modified_ms', String(file.lastModified));
+  }
+  // 传递原始相对路径，后端据此还原文件夹结构（Billfish 直接按目录看图）
+  const relPath = (job && job.relPath) || file.webkitRelativePath || file._relPath || '';
+  if (relPath) {
+    fd.append('rel_path', relPath);
   }
 	try {
 		await new Promise((resolve, reject) => {
@@ -1529,12 +1623,6 @@ function renderShareList() {
     });
     wrap.appendChild(row);
   });
-}
-
-// ── 登出 ──────────────────────────────────────────────
-async function logout() {
-  await fetch('/api/auth/logout', { method: 'POST' });
-  location.reload();
 }
 
 // ── 启动 ──────────────────────────────────────────────

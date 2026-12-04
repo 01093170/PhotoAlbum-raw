@@ -23,7 +23,7 @@ func (s *PhotoService) GetDownloadEntry(photoID int64, userID int64) (*DownloadE
 		return nil, fmt.Errorf("图片不存在")
 	}
 	return &DownloadEntry{
-		FileName: photo.OriginalName,
+		FileName: DownloadNameForPhoto(photo.RelPath, photo.OriginalName),
 		Path:     s.PhotoPath(photo),
 		MimeType: photo.MimeType,
 	}, nil

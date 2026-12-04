@@ -16,7 +16,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 
 	"photoalbum/internal/config"
 	"photoalbum/internal/service"
@@ -321,30 +320,11 @@ func okRegistrar() stubRegistrar {
 func testConfig() *config.Config {
 	return &config.Config{
 		StoragePath: tTempStoragePath,
-		JWTSecret:   "test-secret",
-		Users: []config.User{
-			{Username: "alice", PasswordHash: "$2a$10$m2CWsTFrqFNGPW/bGg4UluO.WX/e.rgEkX4yxHJI.VABfOyGA8BA2"},
-		},
 	}
 }
 
 const tTempStoragePath = "."
 
-func testToken(t *testing.T, secret, username string) string {
-	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
-		Username: username,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
-	})
-	signed, err := token.SignedString([]byte(secret))
-	if err != nil {
-		t.Fatalf("生成测试 token 失败: %v", err)
-	}
-	return signed
-}
 
 func uploadRequest(t *testing.T, path string, filename string, payload []byte, withFile bool) *http.Request {
 	t.Helper()
@@ -379,7 +359,6 @@ func mp4Sample() []byte {
 func TestNewRouter_MediaPlaceholder(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -404,34 +383,11 @@ func TestNewRouter_MediaPlaceholder(t *testing.T) {
 	}
 }
 
-func TestMediaList_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media", nil)
-	w := httptest.NewRecorder()
 
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
-
-func TestGetMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/1", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestGetMedia_InvalidID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/abc", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -444,7 +400,6 @@ func TestGetMedia_InvalidID(t *testing.T) {
 func TestGetMedia_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/2", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -471,7 +426,6 @@ func TestGetMedia_NotFound(t *testing.T) {
 	}
 	router := NewRouter(testConfig(), registrar)
 	req := httptest.NewRequest(http.MethodGet, "/api/media/99", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -481,22 +435,10 @@ func TestGetMedia_NotFound(t *testing.T) {
 	}
 }
 
-func TestDeleteMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodDelete, "/api/media/1", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDeleteMedia_InvalidID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/abc", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -518,7 +460,6 @@ func TestDeleteMedia_Success(t *testing.T) {
 		posterPath:  okRegistrar().posterPath,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/3", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -551,7 +492,6 @@ func TestDeleteMedia_ReturnsServiceError(t *testing.T) {
 		posterPath:  okRegistrar().posterPath,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/99", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -561,34 +501,11 @@ func TestDeleteMedia_ReturnsServiceError(t *testing.T) {
 	}
 }
 
-func TestListAlbumMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/1", nil)
-	w := httptest.NewRecorder()
 
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
-
-func TestGetAlbumDetail_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/1/detail", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestGetAlbumDetail_InvalidAlbumID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/abc/detail", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -601,7 +518,6 @@ func TestGetAlbumDetail_InvalidAlbumID(t *testing.T) {
 func TestGetAlbumDetail_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/5/detail", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -623,22 +539,10 @@ func TestGetAlbumDetail_Success(t *testing.T) {
 	}
 }
 
-func TestListAlbumsMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/albums", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestListAlbumsMedia_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -662,18 +566,6 @@ func TestListAlbumsMedia_Success(t *testing.T) {
 	}
 }
 
-func TestCreateAlbumMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/media/albums", strings.NewReader(`{"name":"旅行"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestCreateAlbumMedia_Success(t *testing.T) {
 	called := false
@@ -706,7 +598,6 @@ func TestCreateAlbumMedia_Success(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/albums", strings.NewReader(`{"name":"旅行","description":"相册描述"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -729,18 +620,6 @@ func TestCreateAlbumMedia_Success(t *testing.T) {
 	}
 }
 
-func TestUpdateAlbumMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPut, "/api/media/albums/8", strings.NewReader(`{"name":"旅行 2"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestUpdateAlbumMedia_Success(t *testing.T) {
 	called := false
@@ -773,7 +652,6 @@ func TestUpdateAlbumMedia_Success(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPut, "/api/media/albums/8", strings.NewReader(`{"name":"旅行 2","description":"更新描述","cover_photo_id":12}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -799,17 +677,6 @@ func TestUpdateAlbumMedia_Success(t *testing.T) {
 	}
 }
 
-func TestDeleteAlbumMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodDelete, "/api/media/albums/8", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDeleteAlbumMedia_Success(t *testing.T) {
 	called := false
@@ -837,7 +704,6 @@ func TestDeleteAlbumMedia_Success(t *testing.T) {
 		restorePhoto:            okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/albums/8", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -859,22 +725,10 @@ func TestDeleteAlbumMedia_Success(t *testing.T) {
 	}
 }
 
-func TestListSharesMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/shares", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestListSharesMedia_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/shares", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -898,18 +752,6 @@ func TestListSharesMedia_Success(t *testing.T) {
 	}
 }
 
-func TestCreateShareMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/media/shares", strings.NewReader(`{"type":"photo","target_id":11}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestCreateShareMedia_Success(t *testing.T) {
 	called := false
@@ -945,7 +787,6 @@ func TestCreateShareMedia_Success(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/shares", strings.NewReader(`{"type":"photo","target_id":11,"expires_in_days":7}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -971,17 +812,6 @@ func TestCreateShareMedia_Success(t *testing.T) {
 	}
 }
 
-func TestDeleteShareMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodDelete, "/api/media/shares/3", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDeleteShareMedia_Success(t *testing.T) {
 	called := false
@@ -1012,7 +842,6 @@ func TestDeleteShareMedia_Success(t *testing.T) {
 		restorePhoto:            okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/shares/3", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1188,11 +1017,22 @@ func TestServePhotoFile_Success(t *testing.T) {
 		thumbnailPath:          okRegistrar().thumbnailPath,
 	})
 	req := httptest.NewRequest(http.MethodGet, "/media/photos/shared.jpg", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("期望 200，得到 %d", w.Code)
+	}
+}
+
+func TestLoginRedirectsHome(t *testing.T) {
+	router := NewRouter(testConfig(), okRegistrar())
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	w := httptest.NewRecorder()
+
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatalf("期望 303 跳转到 /，得到 %d %s", w.Code, w.Header().Get("Location"))
 	}
 }
 
@@ -1239,7 +1079,6 @@ func TestServeThumbnailFile_Success(t *testing.T) {
 		thumbnailPath:          func(photo *storage.Photo) string { return thumbFile },
 	})
 	req := httptest.NewRequest(http.MethodGet, "/media/thumbnails/shared.jpg", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -1362,17 +1201,6 @@ func TestHandleSharePage_Success(t *testing.T) {
 	}
 }
 
-func TestDownloadAlbumMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/1/download", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDownloadAlbumMedia_Success(t *testing.T) {
 	cfg := testConfig()
@@ -1405,7 +1233,6 @@ func TestDownloadAlbumMedia_Success(t *testing.T) {
 		restorePhoto:           okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/5/download", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1432,7 +1259,6 @@ func TestDownloadAlbumMedia_Success(t *testing.T) {
 func TestListAlbumMedia_InvalidAlbumID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/abc", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1445,7 +1271,6 @@ func TestListAlbumMedia_InvalidAlbumID(t *testing.T) {
 func TestListAlbumMedia_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/albums/5", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1470,18 +1295,6 @@ func TestListAlbumMedia_Success(t *testing.T) {
 	}
 }
 
-func TestAddMediaToAlbum_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/media/albums/1", strings.NewReader(`{"media_id":9}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestAddMediaToAlbum_UsesMediaID(t *testing.T) {
 	called := false
@@ -1509,7 +1322,6 @@ func TestAddMediaToAlbum_UsesMediaID(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/albums/3", strings.NewReader(`{"media_id":9}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1551,7 +1363,6 @@ func TestAddMediaToAlbum_AcceptsLegacyPhotoID(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/albums/3", strings.NewReader(`{"photo_id":7}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1564,22 +1375,10 @@ func TestAddMediaToAlbum_AcceptsLegacyPhotoID(t *testing.T) {
 	}
 }
 
-func TestRemoveMediaFromAlbum_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodDelete, "/api/media/albums/1/9", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestRemoveMediaFromAlbum_InvalidMediaID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/albums/1/abc", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1617,7 +1416,6 @@ func TestRemoveMediaFromAlbum_Success(t *testing.T) {
 		restorePhoto:           okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/albums/3/9", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1633,22 +1431,10 @@ func TestRemoveMediaFromAlbum_Success(t *testing.T) {
 	}
 }
 
-func TestListTrashMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/trash", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestListTrashMedia_Success(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/trash", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1687,7 +1473,6 @@ func TestRestoreMedia_Success(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/6/restore", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1717,7 +1502,6 @@ func TestHardDeleteMedia_Success(t *testing.T) {
 		restorePhoto:           okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/trash/6", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1747,7 +1531,6 @@ func TestEmptyTrashMedia_Success(t *testing.T) {
 		restorePhoto:           okRegistrar().restorePhoto,
 	})
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/trash", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1760,22 +1543,10 @@ func TestEmptyTrashMedia_Success(t *testing.T) {
 	}
 }
 
-func TestDownloadMedia_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/api/media/1/download", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDownloadMedia_InvalidID(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/api/media/abc/download", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1804,7 +1575,6 @@ func TestDownloadMedia_Success(t *testing.T) {
 		posterPath:  okRegistrar().posterPath,
 	})
 	req := httptest.NewRequest(http.MethodGet, "/api/media/2/download", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1831,7 +1601,6 @@ func TestDownloadMedia_NotFound(t *testing.T) {
 	}
 	router := NewRouter(testConfig(), registrar)
 	req := httptest.NewRequest(http.MethodGet, "/api/media/99/download", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1841,18 +1610,6 @@ func TestDownloadMedia_NotFound(t *testing.T) {
 	}
 }
 
-func TestDownloadMediaBatch_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/media/download", strings.NewReader(`{"media_ids":[1]}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestDownloadMediaBatch_UsesMediaIDsAndReturnsZip(t *testing.T) {
 	cfg := testConfig()
@@ -1887,7 +1644,6 @@ func TestDownloadMediaBatch_UsesMediaIDsAndReturnsZip(t *testing.T) {
 	body := bytes.NewBufferString(`{"media_ids":[7,9]}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/media/download", body)
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1943,7 +1699,6 @@ func TestDownloadMediaBatch_AcceptsLegacyPhotoIDs(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/media/download", strings.NewReader(`{"photo_ids":[5]}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -1984,81 +1739,14 @@ func TestNewRouterWithStatic_ServesLocalStaticFile(t *testing.T) {
 	}
 }
 
-func TestLogin_Success(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"alice","password":"password123"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
 
-	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("期望 200，得到 %d", w.Code)
-	}
-	found := false
-	for _, c := range w.Result().Cookies() {
-		if c.Name == authCookieName {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("登录后应返回认证 cookie")
-	}
-}
 
-func TestLogin_WrongPassword(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"alice","password":"wrongpass"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
 
-	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
-
-func TestLogout_ClearsCookie(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("期望 200，得到 %d", w.Code)
-	}
-}
-
-func TestLoginPage_Returns200(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/login", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("期望 200，得到 %d", w.Code)
-	}
-}
-
-func TestAppPage_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("期望 303，得到 %d", w.Code)
-	}
-}
-
-func TestAppPage_WithAuthReturns200(t *testing.T) {
+func TestAppPage_Returns200(t *testing.T) {
 	router := NewRouter(testConfig(), okRegistrar())
 	req := httptest.NewRequest(http.MethodGet, "/albums/1", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, testConfig().JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2068,23 +1756,11 @@ func TestAppPage_WithAuthReturns200(t *testing.T) {
 	}
 }
 
-func TestUploadPlaceholder_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := uploadRequest(t, "/api/media/upload", "demo.mp4", mp4Sample(), true)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestUploadPlaceholder_RequiresMediaField(t *testing.T) {
 	cfg := testConfig()
 	router := NewRouter(cfg, okRegistrar())
 	req := uploadRequest(t, "/api/media/upload", "", nil, false)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2099,7 +1775,6 @@ func TestUploadPlaceholder_RejectsNonMP4Extension(t *testing.T) {
 	cfg.StoragePath = t.TempDir()
 	router := NewRouter(cfg, okRegistrar())
 	req := uploadRequest(t, "/api/media/upload", "demo.mov", mp4Sample(), true)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2114,7 +1789,6 @@ func TestUploadPlaceholder_SavesFinalFileAndRecordAfterValidation(t *testing.T) 
 	cfg.StoragePath = t.TempDir()
 	router := NewRouter(cfg, okRegistrar())
 	req := uploadRequest(t, "/api/media/upload", "demo.mp4", mp4Sample(), true)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2187,7 +1861,6 @@ func TestUploadPlaceholder_CleansFileWhenRegisterFails(t *testing.T) {
 		return nil, fmt.Errorf("保存视频记录失败")
 	}})
 	req := uploadRequest(t, "/api/media/upload", "demo.mp4", mp4Sample(), true)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2224,7 +1897,6 @@ func TestUploadPlaceholder_AcceptsPhotoFieldAndReturnsImageRecord(t *testing.T) 
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/media/upload", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2245,17 +1917,6 @@ func TestUploadPlaceholder_AcceptsPhotoFieldAndReturnsImageRecord(t *testing.T) 
 	}
 }
 
-func TestServeMediaFile_RequiresAuth(t *testing.T) {
-	router := NewRouter(testConfig(), okRegistrar())
-	req := httptest.NewRequest(http.MethodGet, "/media/files/video-1", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("期望 401，得到 %d", w.Code)
-	}
-}
 
 func TestServeMediaFile_Success(t *testing.T) {
 	cfg := testConfig()
@@ -2274,7 +1935,6 @@ func TestServeMediaFile_Success(t *testing.T) {
 		posterPath: func(photo *storage.Photo) string { return filepath.Join(storageDir, ".posters", photo.UUID+".jpg") },
 	})
 	req := httptest.NewRequest(http.MethodGet, "/media/files/video-1", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2307,7 +1967,6 @@ func TestServePoster_Success(t *testing.T) {
 		posterPath: func(photo *storage.Photo) string { return posterFile },
 	})
 	req := httptest.NewRequest(http.MethodGet, "/media/posters/video-1", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)
@@ -2333,7 +1992,6 @@ func TestServePoster_Returns404WhenMissing(t *testing.T) {
 		posterPath: func(photo *storage.Photo) string { return filepath.Join(storageDir, ".posters", photo.UUID+".jpg") },
 	})
 	req := httptest.NewRequest(http.MethodGet, "/media/posters/video-1", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: testToken(t, cfg.JWTSecret, "alice")})
 	w := httptest.NewRecorder()
 
 	router.ServeHTTP(w, req)

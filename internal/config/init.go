@@ -2,8 +2,6 @@ package config
 
 import (
 	"bufio"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -81,43 +79,9 @@ func runInitWizardWithReader(reader *bufio.Reader, out io.Writer) (*Config, erro
 	}
 	printf("存储目录已就绪: %s\n", storagePath)
 
-	println("")
-	println("接下来创建默认管理员用户")
-	println("-----------------------------------")
-	username, err := promptStringWithWriter(reader, out, "请输入默认用户名", "admin")
-	if err != nil {
-		return nil, err
-	}
-	var password string
-	for {
-		printf("请输入默认密码 [至少6位]: ")
-		input, err := reader.ReadString('\n')
-		if err != nil {
-			return nil, fmt.Errorf("读取输入失败: %w", err)
-		}
-		password = strings.TrimSpace(input)
-		if len(password) < 6 {
-			println("输入无效: 密码长度不能少于6位")
-			continue
-		}
-		break
-	}
-	user, err := newUser(username, password)
-	if err != nil {
-		return nil, err
-	}
-
-	// 自动生成 JWT Secret
-	jwtSecret, err := generateSecret(32)
-	if err != nil {
-		return nil, fmt.Errorf("生成 JWT Secret 失败: %w", err)
-	}
-
 	cfg := &Config{
 		Port:        port,
 		StoragePath: storagePath,
-		JWTSecret:   jwtSecret,
-		Users:       []User{user},
 	}
 
 	return cfg, nil
@@ -176,11 +140,3 @@ func promptIntWithWriter(reader *bufio.Reader, out io.Writer, prompt string, def
 	}
 }
 
-// generateSecret 生成指定字节长度的随机十六进制字符串
-func generateSecret(bytes int) (string, error) {
-	b := make([]byte, bytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}

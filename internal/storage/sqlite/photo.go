@@ -45,7 +45,7 @@ func scanPhoto(row interface {
 	var deletedBy sql.NullInt64
 
 	err := row.Scan(
-		&p.ID, &p.UUID, &p.OriginalName, &p.MediaKind, &p.MimeType,
+		&p.ID, &p.UUID, &p.OriginalName, &p.RelPath, &p.MediaKind, &p.MimeType,
 		&p.Size, &p.Width, &p.Height, &p.DurationMS,
 		&p.TakenAt, &p.UploadedAt, &p.UploadedBy,
 		&deletedAt, &deletedBy,
@@ -68,9 +68,9 @@ func (s *DB) SavePhoto(photo *storage.Photo) error {
 		photo.MediaKind = storage.MediaKindImage
 	}
 	result, err := s.db.Exec(`
-		INSERT INTO photos (uuid, original_name, media_kind, mime_type, size, width, height, duration_ms, taken_at, uploaded_at, uploaded_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		photo.UUID, photo.OriginalName, photo.MediaKind, photo.MimeType,
+		INSERT INTO photos (uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms, taken_at, uploaded_at, uploaded_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		photo.UUID, photo.OriginalName, photo.RelPath, photo.MediaKind, photo.MimeType,
 		photo.Size, photo.Width, photo.Height, photo.DurationMS,
 		photo.TakenAt, photo.UploadedAt, photo.UploadedBy,
 	)
@@ -88,7 +88,7 @@ func (s *DB) SavePhoto(photo *storage.Photo) error {
 // GetPhotoByID 按 ID 查询图片
 func (s *DB) GetPhotoByID(id int64, userID int64) (*storage.Photo, error) {
 	row := s.db.QueryRow(`
-		SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+		SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 		       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 		FROM photos
 		WHERE id = ? AND uploaded_by = ? AND deleted_at IS NULL`, id, userID)
@@ -102,7 +102,7 @@ func (s *DB) GetPhotoByID(id int64, userID int64) (*storage.Photo, error) {
 // GetPhotoByIDAny 按 ID 查询图片，包含已软删除
 func (s *DB) GetPhotoByIDAny(id int64, userID int64) (*storage.Photo, error) {
 	row := s.db.QueryRow(`
-		SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+		SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 		       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 		FROM photos
 		WHERE id = ? AND uploaded_by = ?`, id, userID)
@@ -116,7 +116,7 @@ func (s *DB) GetPhotoByIDAny(id int64, userID int64) (*storage.Photo, error) {
 // GetPhotoByUUID 按 UUID 查询图片（不含软删除）
 func (s *DB) GetPhotoByUUID(uuid string, userID int64) (*storage.Photo, error) {
 	row := s.db.QueryRow(`
-		SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+		SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 		       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 		FROM photos
 		WHERE uuid = ? AND uploaded_by = ? AND deleted_at IS NULL`, uuid, userID)
@@ -130,7 +130,7 @@ func (s *DB) GetPhotoByUUID(uuid string, userID int64) (*storage.Photo, error) {
 // GetPhotoByUUIDAny 按 UUID 查询图片，包含已软删除（用于文件服务回收站图片）
 func (s *DB) GetPhotoByUUIDAny(uuid string, userID int64) (*storage.Photo, error) {
 	row := s.db.QueryRow(`
-		SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+		SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 		       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 		FROM photos
 		WHERE uuid = ? AND uploaded_by = ?`, uuid, userID)
@@ -153,7 +153,7 @@ func (s *DB) ListPhotos(params storage.ListPhotosParams) (*storage.PhotoPage, er
 
 	if params.Cursor == "" {
 		rows, err = s.db.Query(`
-			SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+			SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 			       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 			FROM photos
 			WHERE uploaded_by = ? AND deleted_at IS NULL
@@ -165,7 +165,7 @@ func (s *DB) ListPhotos(params storage.ListPhotosParams) (*storage.PhotoPage, er
 			return nil, err2
 		}
 		rows, err = s.db.Query(`
-			SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+			SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 			       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 			FROM photos
 			WHERE uploaded_by = ? AND deleted_at IS NULL
@@ -195,7 +195,7 @@ func (s *DB) ListTrashedPhotos(params storage.ListPhotosParams) (*storage.PhotoP
 
 	if params.Cursor == "" {
 		rows, err = s.db.Query(`
-			SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+			SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 			       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 			FROM photos
 			WHERE uploaded_by = ? AND deleted_at IS NOT NULL
@@ -207,7 +207,7 @@ func (s *DB) ListTrashedPhotos(params storage.ListPhotosParams) (*storage.PhotoP
 			return nil, err2
 		}
 		rows, err = s.db.Query(`
-			SELECT id, uuid, original_name, media_kind, mime_type, size, width, height, duration_ms,
+			SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
 			       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
 			FROM photos
 			WHERE uploaded_by = ? AND deleted_at IS NOT NULL
@@ -292,22 +292,27 @@ func (s *DB) HardDeletePhoto(id int64, userID int64) error {
 	return err
 }
 
-// HardDeleteTrashedPhotos 清空回收站，返回需要删除文件的 UUID 列表
-func (s *DB) HardDeleteTrashedPhotos(userID int64) ([]string, error) {
+// HardDeleteTrashedPhotos 清空回收站，返回被删除照片的路径信息（用于清理磁盘文件）
+func (s *DB) HardDeleteTrashedPhotos(userID int64) ([]*storage.Photo, error) {
 	rows, err := s.db.Query(`
-		SELECT uuid FROM photos WHERE uploaded_by = ? AND deleted_at IS NOT NULL`, userID)
+		SELECT id, uuid, original_name, rel_path, media_kind, mime_type, size, width, height, duration_ms,
+		       taken_at, uploaded_at, uploaded_by, deleted_at, deleted_by
+		FROM photos WHERE uploaded_by = ? AND deleted_at IS NOT NULL`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var uuids []string
+	var photos []*storage.Photo
 	for rows.Next() {
-		var uuid string
-		if err := rows.Scan(&uuid); err != nil {
+		p, err := scanPhoto(rows)
+		if err != nil {
 			return nil, err
 		}
-		uuids = append(uuids, uuid)
+		photos = append(photos, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	if _, err := s.db.Exec(`
@@ -315,5 +320,5 @@ func (s *DB) HardDeleteTrashedPhotos(userID int64) ([]string, error) {
 		return nil, fmt.Errorf("清空回收站失败: %w", err)
 	}
 
-	return uuids, nil
+	return photos, nil
 }

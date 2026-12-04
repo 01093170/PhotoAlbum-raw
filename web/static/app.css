@@ -324,12 +324,8 @@ body.selection-mode .date-select-all { display: inline-flex; }
 .up-status.error { color: var(--danger); }
 
 /* ===== 登录页 ===== */
-.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); }
-.login-card { width: 360px; padding: 36px 32px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
-.login-logo { text-align: center; margin-bottom: 28px; color: var(--accent); font-size: 1.3rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .form-group { margin-bottom: 16px; }
 .form-label { display: block; font-size: .83rem; font-weight: 600; color: var(--text2); margin-bottom: 5px; }
-.login-error { color: var(--danger); font-size: .84rem; margin-top: 8px; min-height: 1.2em; }
 
 /* ===== 模态框 ===== */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1100; display: none; align-items: center; justify-content: center; }

@@ -110,9 +110,9 @@ func generateARWThumbnail(src io.ReadSeeker, destPath string) error {
 	// 计算缩略图尺寸：长边放到 ARWThumbnailLongEdge（无论原图大小，统一放大）
 	thumbW, thumbH := forceResizeToLongEdge(orig.Bounds().Dx(), orig.Bounds().Dy(), ARWThumbnailLongEdge)
 
-	// 缩放
+	// 缩放（ARW 内嵌 JPEG 通常很小，用 CatmullRom 放大比双线性更锐利）
 	thumb := image.NewRGBA(image.Rect(0, 0, thumbW, thumbH))
-	draw.BiLinear.Scale(thumb, thumb.Bounds(), orig, orig.Bounds(), draw.Over, nil)
+	draw.CatmullRom.Scale(thumb, thumb.Bounds(), orig, orig.Bounds(), draw.Over, nil)
 
 	// 以目标文件大小编码并写入
 	return encodeJPEGToPath(thumb, destPath, ARWThumbnailTargetSz)

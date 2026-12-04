@@ -14,21 +14,6 @@ import (
 )
 
 func main() {
-	// 处理子命令
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "adduser":
-			if err := config.RunAddUserWizard(); err != nil {
-				fmt.Fprintf(os.Stderr, "错误: %v\n", err)
-				os.Exit(1)
-			}
-			return
-		default:
-			fmt.Fprintf(os.Stderr, "未知命令: %s\n", os.Args[1])
-			os.Exit(1)
-		}
-	}
-
 	// 加载或初始化配置
 	cfg, err := config.LoadOrInit()
 	if err != nil {
@@ -38,6 +23,14 @@ func main() {
 
 	fmt.Printf("配置加载成功，服务将运行在端口 %d\n", cfg.Port)
 	fmt.Printf("图片存储路径: %s\n", cfg.StoragePath)
+
+	// 创建按原始文件夹结构镜像的 library 目录，供 Billfish 等本地素材软件直接索引
+	libraryRoot := service.LibraryRoot(cfg.StoragePath)
+	if err := os.MkdirAll(libraryRoot, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "错误: 创建 library 目录失败: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Billfish 索引目录: %s\n", libraryRoot)
 
 	dbPath := filepath.Join(cfg.StoragePath, "photoalbum.db")
 	repo, err := sqlite.New(dbPath)

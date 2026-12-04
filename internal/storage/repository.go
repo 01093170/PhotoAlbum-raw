@@ -36,7 +36,7 @@ type Repository interface {
 	HardDeletePhoto(id int64, userID int64) error
 
 	// HardDeleteTrashedPhotos 清空指定用户的整个回收站
-	HardDeleteTrashedPhotos(userID int64) ([]string, error) // 返回需要删除的 UUID 列表
+	HardDeleteTrashedPhotos(userID int64) ([]*Photo, error) // 返回被删除的照片（含磁盘路径信息）
 
 	// --- 相册 ---
 

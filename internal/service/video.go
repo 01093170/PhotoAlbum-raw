@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"photoalbum/internal/media"
@@ -12,6 +11,7 @@ import (
 type RegisterUploadedVideoInput struct {
 	UUID         string
 	OriginalName string
+	RelPath      string // 相对 library 的原始路径，空表示旧版扁平存储
 	MimeType     string
 	Size         int64
 	UploadedBy   int64
@@ -36,6 +36,7 @@ func (s *PhotoService) RegisterUploadedVideo(input RegisterUploadedVideoInput) (
 	photo := &storage.Photo{
 		UUID:         input.UUID,
 		OriginalName: input.OriginalName,
+		RelPath:      input.RelPath,
 		MediaKind:    storage.MediaKindVideo,
 		MimeType:     input.MimeType,
 		Size:         input.Size,
@@ -54,8 +55,7 @@ func (s *PhotoService) RegisterUploadedVideo(input RegisterUploadedVideoInput) (
 }
 
 func (s *PhotoService) MediaPath(photo *storage.Photo) string {
-	ext := filepath.Ext(photo.OriginalName)
-	return filepath.Join(s.storagePath, photo.UUID+ext)
+	return s.PhotoPath(photo)
 }
 
 func (s *PhotoService) PosterPath(photo *storage.Photo) string {

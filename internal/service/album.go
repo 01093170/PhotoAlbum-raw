@@ -133,7 +133,8 @@ func (s *AlbumService) GetAlbumDownloadEntries(albumID int64, userID int64, phot
 	entries := make([]DownloadEntry, 0, len(page.Photos))
 	usedNames := map[string]int{}
 	for _, photo := range page.Photos {
-		name := makeUniqueDownloadName(photo.OriginalName, usedNames)
+		name := DownloadNameForPhoto(photo.RelPath, photo.OriginalName)
+		name = makeUniqueDownloadName(name, usedNames)
 		entries = append(entries, DownloadEntry{
 			FileName: name,
 			Path:     photoService.PhotoPath(photo),

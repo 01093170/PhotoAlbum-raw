@@ -12,18 +12,10 @@ const configFileName = "config.json"
 // configPathOverride 用于测试时覆盖配置文件路径
 var configPathOverride string
 
-// User 表示一个用户
-type User struct {
-	Username     string `json:"username"`
-	PasswordHash string `json:"password_hash"`
-}
-
 // Config 应用配置
 type Config struct {
 	Port        int    `json:"port"`
 	StoragePath string `json:"storage_path"`
-	JWTSecret   string `json:"jwt_secret"`
-	Users       []User `json:"users"`
 }
 
 // configPath 返回配置文件的绝对路径（与可执行程序同级）
@@ -97,9 +89,6 @@ func (c *Config) validate() error {
 	}
 	if c.StoragePath == "" {
 		return fmt.Errorf("storage_path 不能为空")
-	}
-	if c.JWTSecret == "" {
-		return fmt.Errorf("jwt_secret 不能为空")
 	}
 	return nil
 }

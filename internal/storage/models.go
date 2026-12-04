@@ -7,6 +7,7 @@ type Photo struct {
 	ID           int64      `json:"id"`
 	UUID         string     `json:"uuid"`          // 对应磁盘文件名（不含扩展名）
 	OriginalName string     `json:"original_name"` // 用户上传时的原始文件名
+	RelPath      string     `json:"rel_path"`      // 相对 library 目录的原始路径，如 "2024旅行/DAY1/DSC0001.ARW"；空表示旧版扁平存储
 	MediaKind    string     `json:"media_kind"`    // image 或 video
 	MimeType     string     `json:"mime_type"`     // image/jpeg 等
 	Size         int64      `json:"size"`          // 文件大小（字节）

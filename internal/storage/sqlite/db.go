@@ -60,6 +60,9 @@ func (s *DB) migrate() error {
 	if err := s.ensureColumn("photos", "duration_ms", `ALTER TABLE photos ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.ensureColumn("photos", "rel_path", `ALTER TABLE photos ADD COLUMN rel_path TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -69,6 +72,7 @@ CREATE TABLE IF NOT EXISTS photos (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     uuid          TEXT    NOT NULL UNIQUE,
     original_name TEXT    NOT NULL,
+    rel_path      TEXT    NOT NULL DEFAULT '',
     media_kind    TEXT    NOT NULL DEFAULT 'image',
     mime_type     TEXT    NOT NULL,
     size          INTEGER NOT NULL,

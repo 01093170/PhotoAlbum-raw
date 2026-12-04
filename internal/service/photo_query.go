@@ -201,31 +201,31 @@ func (s *PhotoService) PermanentlyDeletePhoto(id int64, userID int64) error {
 		return err
 	}
 
-	for _, ext := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp"} {
-		origPath := filepath.Join(s.storagePath, photo.UUID+ext)
-		thumbPath := filepath.Join(s.storagePath, ".thumbnails", photo.UUID+ext)
-		_ = os.Remove(origPath)
-		_ = os.Remove(thumbPath)
-	}
+	// 原图路径由 RelPath 决定（新版按原始文件夹结构存储，旧版是扁平 UUID）
+	_ = os.Remove(s.MediaPath(photo))
+	removeThumbnailAndPreview(s.storagePath, photo)
 	return nil
 }
 
 // EmptyTrash 清空回收站，同时删除磁盘文件
 func (s *PhotoService) EmptyTrash(userID int64) error {
-	uuids, err := s.repo.HardDeleteTrashedPhotos(userID)
+	photos, err := s.repo.HardDeleteTrashedPhotos(userID)
 	if err != nil {
 		return fmt.Errorf("清空回收站失败: %w", err)
 	}
 
-	// 删除磁盘上的原图和缩略图
-	for _, u := range uuids {
-		// 原图：尝试常见后缀（UUID 存储时不含扩展名，需要遍历）
-		for _, ext := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp"} {
-			origPath := filepath.Join(s.storagePath, u+ext)
-			thumbPath := filepath.Join(s.storagePath, ".thumbnails", u+ext)
-			os.Remove(origPath)
-			os.Remove(thumbPath)
-		}
+	// 删除磁盘上的原图、缩略图与预览图
+	for _, photo := range photos {
+		_ = os.Remove(s.MediaPath(photo))
+		removeThumbnailAndPreview(s.storagePath, photo)
 	}
 	return nil
+}
+
+// removeThumbnailAndPreview 清理某张照片派生的缩略图与 ARW 预览图（按 UUID 命名）
+func removeThumbnailAndPreview(storagePath string, photo *storage.Photo) {
+	for _, ext := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".arw", ".mp4"} {
+		_ = os.Remove(filepath.Join(storagePath, ".thumbnails", photo.UUID+ext))
+	}
+	_ = os.Remove(filepath.Join(storagePath, ".previews", photo.UUID+".jpg"))
 }

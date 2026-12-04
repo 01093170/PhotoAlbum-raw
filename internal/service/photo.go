@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,9 @@ func newPhotoServiceSync(repo storage.Repository, storagePath string) *PhotoServ
 type UploadInput struct {
 	Reader       io.ReadSeeker
 	OriginalName string
+	// RelPath 是前端传入的原始相对路径（含文件名），用于还原文件夹结构。
+	// 为空时按旧版逻辑存成扁平的 UUID 文件名。
+	RelPath      string
 	Size         int64
 	UploadedBy   int64
 	FileModTime  time.Time // 文件修改时间，作为 EXIF 缺失时的后备
@@ -64,25 +68,36 @@ func (s *PhotoService) Upload(input UploadInput) (*UploadResult, error) {
 		return nil, fmt.Errorf("解析图片失败: %w", err)
 	}
 
-	// 2. 生成 UUID 文件名
+	// 2. 生成 UUID 文件名（内部标识，缩略图/预览图仍按它命名）
 	photoUUID := uuid.New().String()
-	ext := filepath.Ext(input.OriginalName)
-	filename := photoUUID + ext
 
-	// 3. 重置读取位置，写入磁盘
+	// 3. 决定落盘位置：有原始相对路径就还原文件夹结构，否则退回旧版扁平存储
+	relPath := NormalizeUploadRelPath(input.RelPath, input.OriginalName)
+	var destPath string
+	if relPath != "" {
+		destPath = EnsureUniquePath(ResolveLibraryPath(s.storagePath, relPath))
+		if actual, relErr := filepath.Rel(LibraryRoot(s.storagePath), destPath); relErr == nil {
+			relPath = filepath.ToSlash(actual)
+		}
+	} else {
+		ext := filepath.Ext(input.OriginalName)
+		destPath = filepath.Join(s.storagePath, photoUUID+ext)
+	}
+
+	// 4. 重置读取位置，写入磁盘
 	if _, err := input.Reader.Seek(0, io.SeekStart); err != nil {
 		return nil, fmt.Errorf("seek 失败: %w", err)
 	}
 
-	destPath := filepath.Join(s.storagePath, filename)
 	if err := writeFile(destPath, input.Reader); err != nil {
 		return nil, fmt.Errorf("保存图片文件失败: %w", err)
 	}
 
-	// 4. 写数据库
+	// 5. 写数据库
 	photo := &storage.Photo{
 		UUID:         photoUUID,
 		OriginalName: input.OriginalName,
+		RelPath:      relPath,
 		MediaKind:    storage.MediaKindImage,
 		MimeType:     meta.MimeType,
 		Size:         input.Size,
@@ -147,8 +162,32 @@ func (s *PhotoService) generateARWPreview(photo *storage.Photo, srcPath string) 
 
 // PhotoPath 返回图片原图的磁盘路径
 func (s *PhotoService) PhotoPath(photo *storage.Photo) string {
+	if photo.RelPath != "" {
+		return ResolveLibraryPath(s.storagePath, photo.RelPath)
+	}
 	ext := filepath.Ext(photo.OriginalName)
 	return filepath.Join(s.storagePath, photo.UUID+ext)
+}
+
+// NormalizeUploadRelPath 把前端传入的相对路径整理成「目录 + 原始文件名」的规范路径。
+// 返回空字符串表示没有可用目录信息，调用方应回退到旧的扁平存储。
+func NormalizeUploadRelPath(rawRel, originalName string) string {
+	rel := SanitizeRelPath(rawRel)
+	if rel == "" {
+		return ""
+	}
+	name := SanitizeRelPath(originalName)
+	if name == "" {
+		return rel
+	}
+	base := rel
+	if idx := strings.LastIndex(rel, "/"); idx >= 0 {
+		base = rel[idx+1:]
+	}
+	if base == name {
+		return rel
+	}
+	return rel + "/" + name
 }
 
 // ViewablePath 返回可用于浏览器浏览的图片路径
